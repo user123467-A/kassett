@@ -1,0 +1,12 @@
+*.exe
+node_modules/
+kassett-linux
+library.json
+stats.json
+phone.json
+*.mp3
+*.m4a
+*.flac
+*.wav
+*.ogg
+*.zip

@@ -7,6 +7,7 @@ A small music player for your own files. The computer keeps the library in a nor
 - Plays MP3, M4A, WAV, FLAC and OGG
 - Adds songs from files, folders and zip files (a zip becomes its own playlist)
 - Skips duplicates
+- Skips silence at the start and end of songs, and songs without any sound (the files are not changed)
 - Playlists, favourites, search, shuffle and repeat
 - Shuffle that learns from what you skip and search for, and a "how often" setting for each song
 - Listening stats

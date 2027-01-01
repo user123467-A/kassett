@@ -194,6 +194,23 @@ func (s *server) localHandler() http.Handler {
 		song.Title, song.Artist, song.Album, song.Dur, song.Fav, song.Scanned, song.Prio = in.Title, in.Artist, in.Album, in.Dur, in.Fav, in.Scanned, max(-2, min(2, in.Prio))
 		reply(w, song, l.save())
 	}))
+	// Where the silence is. Kept apart from /api/song, so it cannot undo an edit made meanwhile.
+	m.HandleFunc("POST /api/sound", need(s.key, func(w http.ResponseWriter, r *http.Request) {
+		var in Song
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil || in.From < 0 || in.To < 0 {
+			http.Error(w, "bad data", http.StatusBadRequest)
+			return
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		song := l.find(in.ID)
+		if song == nil || song.Size != in.Size { // gone, or the file changed since
+			reply(w, nil, errNotFound)
+			return
+		}
+		song.Heard, song.From, song.To, song.Mute = true, in.From, in.To, in.Mute
+		reply(w, true, l.save())
+	}))
 	m.HandleFunc("PUT /api/cover/{id}", need(s.key, func(w http.ResponseWriter, r *http.Request) {
 		b, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
 		l.mu.Lock()

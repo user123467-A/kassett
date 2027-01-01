@@ -37,6 +37,10 @@ type Song struct {
 	Scanned bool    `json:"scanned"` // the tags have been read
 	Checked bool    `json:"checked"` // compared with the rest of the library
 	Prio    int     `json:"prio"`    // how often with shuffle, -2 to 2
+	Heard   bool    `json:"heard"`   // searched for silence
+	From    float64 `json:"from"`    // the sound starts here, in seconds
+	To      float64 `json:"to"`      // the sound stops here, 0 = at the end of the file
+	Mute    bool    `json:"mute"`    // no sound at all
 }
 
 type List struct {
@@ -199,6 +203,7 @@ func (l *Library) scan() error {
 		}
 		if size != s.Size {
 			s.Size, s.Scanned, changed = size, false, true
+			s.Heard, s.From, s.To, s.Mute = false, 0, 0, false
 		}
 		delete(found, s.File)
 		keep = append(keep, s)

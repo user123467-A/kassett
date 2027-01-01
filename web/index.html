@@ -142,6 +142,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:calc(var(--w)*3 + 14px);bo
 #pls .more{padding:0;display:grid;place-items:center;width:40px}
 #pls .new{grid-column:1/-1;text-align:left;padding:6px 0 6px 34px;min-height:52px;font-weight:700}
 #plh{display:flex;align-items:center;gap:14px;border-bottom:var(--w) solid var(--ink)}#plh h2{flex:1;margin:0;font-size:18px;line-height:1.3}#plh button{flex:none;padding:0;color:var(--dim)}
+#songs .mute:not(.now) .go{opacity:.55}
 #eh{margin:18px 0}.len i{font-style:normal;margin-right:6px}
 #stats{display:grid;grid-template-columns:minmax(0,1fr);gap:26px;padding:10px 0 20px}#stats p{margin:0}
 #hero strong{display:block;font-size:clamp(52px,17cqw,96px);line-height:1}#hero p+p{color:var(--dim)}
@@ -181,6 +182,7 @@ dialog .row .solid{border-color:var(--ink)}
 <dialog id="ed" aria-labelledby="edh"><form method="dialog" id="edf"><h2 id="edh"></h2>
 <label class="f">Title<input type="text" id="et" autocomplete="off"></label><label class="f">Artist<input type="text" id="ea" autocomplete="off"></label>
 <label class="f" id="eol">How often with shuffle: <b id="eot"></b><input type="range" id="eo" min="-2" max="2" step="1"></label>
+<p id="esil" hidden></p>
 <div id="epl"></div>
 <div class="row"><button class="solid" type="submit" id="esave">Save</button><button type="button" id="enext">Play next</button><button type="button" id="edel" class="bad">Remove song</button><button type="button" id="ecancel">Cancel</button></div></form></dialog>
 <dialog id="pd" aria-labelledby="pdh"><form method="dialog" id="pdf"><h2 id="pdh">New playlist</h2><label class="f">Name<input type="text" id="pn" autocomplete="off" maxlength="60"></label>
@@ -200,6 +202,7 @@ dialog .row .solid{border-color:var(--ink)}
 <fieldset><legend>Background</legend><div class="op"><label><input type="radio" name="ltone" id="lt1" value="auto">Auto</label><label><input type="radio" name="ltone" id="lt2" value="light">Bright</label><label><input type="radio" name="ltone" id="lt3" value="dark">Dark</label></div></fieldset>
 <fieldset><legend>Tape text</legend><div class="op"><label><input type="radio" name="ltape" id="lf1" value="hand">Handwritten</label><label><input type="radio" name="ltape" id="lf2" value="print">Printed</label></div></fieldset>
 <fieldset><legend>Shuffle</legend><div class="op"><label><input type="checkbox" id="lauto">Learn from what I skip and search for</label></div></fieldset>
+<fieldset><legend>Silence</legend><div class="op"><label><input type="checkbox" id="ltrim">Skip silence at the start and end</label></div></fieldset>
 <label class="sl">Thickness<input type="range" id="lw" min="1" max="6" step="0.5"></label>
 <label class="sl">Roundness<input type="range" id="lr" min="0" max="26" step="1"></label>
 <label class="sl">List size<input type="range" id="lz" min="85" max="140" step="5"></label>
@@ -252,7 +255,7 @@ let gotLook=false;const takeLook=o=>{if(!o||PHONE&&look.mine||!PHONE&&gotLook)re
 let lookT;const changed=()=>{paint();clearTimeout(lookT);lookT=setTimeout(keepLook,250)};
 const LS={w:'lw',r:'lr',z:'lz'};
 function fillLook(){
- $('lauto').checked=look.auto!==false;
+ $('lauto').checked=look.auto!==false;$('ltrim').checked=look.trim!==false;
  $('lname').value=look.name;
  for(const[n,k]of[['lmode','mode'],['ltone','tone'],['ltape','tape']])for(const e of document.getElementsByName(n))e.checked=e.value===look[k];
  for(const[k,i]of Object.entries(LS)){const e=$(i);e.value=look[k];e.style.setProperty('--p',(look[k]-e.min)/(e.max-e.min)*100+'%')}
@@ -261,10 +264,11 @@ function fillLook(){
 $('cog').onclick=()=>{fillLook();$('set').showModal()};
 $('ldone').onclick=()=>$('set').close();
 $('set').onclick=e=>{if(e.target===$('set')&&e.offsetX<0)$('set').close()};
-$('lreset').onclick=()=>{setLook({name:look.name,asked:true,auto:look.auto,mine:look.mine});changed();fillLook()};
+$('lreset').onclick=()=>{setLook({name:look.name,asked:true,auto:look.auto,trim:look.trim,mine:look.mine});changed();fillLook()};
 $('set').oninput=e=>{const t=e.target;
  if(t.id==='lname')look.name=t.value.trim();
  else if(t.id==='lauto')look.auto=t.checked;
+ else if(t.id==='ltrim'){look.trim=t.checked;setQueue(base,cur);ready=null;if(cur)prep();drawSongs();tick()}
  else if(t.type==='radio'){look[{lmode:'mode',ltone:'tone',ltape:'tape'}[t.name]]=t.value;if(t.name==='lmode')fillLook()}
  else if(t.type==='color'){if(look.mode==='one')look.one=t.value;else look.cols=look.cols.map((c,i)=>i===+t.dataset.i?t.value:c)}
  else for(const[k,i]of Object.entries(LS))if(t.id===i){look[k]=+t.value;t.style.setProperty('--p',(t.value-t.min)/(t.max-t.min)*100+'%')}
@@ -312,11 +316,16 @@ function drawSongs(){
  else if(!l)a.sort((x,y)=>y.added-x.added);
  pool=a.map(s=>s.id);if(q)a=a.filter(s=>`${s.title} ${s.artist} ${s.album}`.toLowerCase().includes(q));
  shown=a;
- $('songs').innerHTML=a.map((s,i)=>`<li data-id="${esc(s.id)}"${s.id===cur?' class="now"':''}><button class="go" aria-label="Play ${esc(s.title)}"><i class="n">${i+1}</i><b class="cut">${esc(s.title)}</b><small class="cut">${esc(s.artist)}</small></button><span class="len">${s.prio?`<i title="Plays ${OFTEN[s.prio+2].toLowerCase()} often">${s.prio>0?'↑':'↓'}</i>`:''}${time(s.dur)}</span>${PHONE?`<span class="fav" aria-pressed="${!!s.fav}"${s.fav?' role="img" aria-label="Favourite"':''}><svg class="i"><use href="#heart"/></svg></span>`:`<button class="fav" aria-label="Favourite" aria-pressed="${!!s.fav}"><svg class="i"><use href="#heart"/></svg></button><button class="more" aria-label="Edit ${esc(s.title)}"><svg class="i"><use href="#dots"/></svg></button>`}</li>`).join('');
+ $('songs').innerHTML=a.map((s,i)=>`<li data-id="${esc(s.id)}" class="${s.id===cur?'now':''}${s.mute?' mute':''}"><button class="go" aria-label="Play ${esc(s.title)}"><i class="n">${i+1}</i><b class="cut">${esc(s.title)}</b><small class="cut">${esc(s.artist)}</small></button><span class="len">${s.prio?`<i title="Plays ${OFTEN[s.prio+2].toLowerCase()} often">${s.prio>0?'↑':'↓'}</i>`:''}${s.mute?'No sound':time(len(s))}</span>${PHONE?`<span class="fav" aria-pressed="${!!s.fav}"${s.fav?' role="img" aria-label="Favourite"':''}><svg class="i"><use href="#heart"/></svg></span>`:`<button class="fav" aria-label="Favourite" aria-pressed="${!!s.fav}"><svg class="i"><use href="#heart"/></svg></button><button class="more" aria-label="Edit ${esc(s.title)}"><svg class="i"><use href="#dots"/></svg></button>`}</li>`).join('');
  $('info').hidden=!songs.length;
  $('eh').hidden=!songs.length||!!a.length;$('eh').textContent=q?'No match.':'Empty.';
 }
 
+/* silence: 'from' and 'to' say where the sound starts and stops. The files stay as they are. The
+   player works with places in the file, and the bar and the times only show the part with sound. */
+const head=s=>look.trim!==false&&s?.from||0,tail=s=>look.trim!==false&&s?.to||0;
+const len=s=>Math.max(0,(tail(s)||s?.dur||0)-head(s));
+const quiet=id=>look.trim!==false&&!!by(id)?.mute;
 /* listening stats. songs: p = times played, k = times skipped, f = times searched for and played, s = seconds heard, l = last heard. days: seconds per day */
 const blank=()=>({songs:{},days:{}});
 let stats=blank(),others=[],statsOk=false,sess={id:null,heard:0,pend:0,done:false},lastT=0;
@@ -378,7 +387,7 @@ function show(s){
  paint();
  $('nt').textContent=s?s.title:'Blank tape';$('na').textContent=s?(s.artist||'Unknown artist'):'';
  const p=s?pic(s):'';p?$('art').setAttribute('href',p):$('art').removeAttribute('href');
- $('dur').textContent=time(s?.dur);
+ $('dur').textContent=time(len(s));
  for(const li of $('songs').children)li.classList.toggle('now',li.dataset.id===cur);
  label(s);
 }
@@ -388,7 +397,7 @@ function label(s){
 }
 let url=null,start=0;
 async function load(id,play=true,at=0){
- const s=by(id);if(!s)return;const n=++loadNo;
+ const s=by(id);if(!s)return;const n=++loadNo;at=Math.max(at,head(s));if(tail(s)&&at>=tail(s))at=head(s);
  listen();flush();sess={id:null,heard:0,pend:0,done:false};
  cur=id;pref.last=id;pref.pos=start=at;savePref();show(s);tick();
  let b=ready?.id===id?ready.blob:null;
@@ -412,7 +421,7 @@ function chance(s){
 }
 /* shuffle picks one song at a time: never one of the last few, and the longer ago it played the likelier it is */
 function choose(){
- const map=new Map(songs.map(s=>[s.id,s])),ids=base.filter(i=>map.has(i)),n=ids.length;
+ const map=new Map(songs.map(s=>[s.id,s])),ids=base.filter(i=>map.has(i)&&!quiet(i)),n=ids.length;
  if(!n)return null;if(n===1)return pref.repeat==='off'?null:ids[0];
  const ago=new Map();for(let i=queue.length-1,a=1;i>=0&&a<=n;i--,a++)if(!ago.has(queue[i]))ago.set(queue[i],a);
  const gap=Math.max(1,Math.min(30,Math.floor(n*.35)));let sum=0;
@@ -421,6 +430,8 @@ function choose(){
  return ids.find((_,i)=>w[i])??null;
 }
 function nextId(){
+ while(qi+1<queue.length&&quiet(queue[qi+1]))queue.splice(qi+1,1);
+ while(qi>0&&quiet(queue[0])){queue.shift();qi--}
  if(pref.shuffle&&qi+1>=queue.length){const id=choose();if(id)queue.push(id);if(queue.length>3000){queue.splice(0,1000);qi-=1000}}
  return queue[qi+1]??(pref.repeat==='all'&&!pref.shuffle?queue[0]:null);
 }
@@ -430,21 +441,27 @@ async function prep(){const id=nextId();if(!id||ready?.id===id)return;try{const 
 function setQueue(ids,first){
  base=[...ids];
  if(pref.shuffle){queue=[];const id=first||choose();queue=id?[id]:[];qi=0}
- else{queue=[...ids];qi=Math.max(0,first?queue.indexOf(first):0)}
+ else{queue=ids.filter(i=>i===first||!quiet(i));qi=Math.max(0,first?queue.indexOf(first):0)}
 }
 let base=[];
 const playFrom=id=>{if($('q').value.trim()){const o=one(id);o.f=(o.f||0)+1}base=pool.includes(id)?pool:songs.map(s=>s.id);setQueue(base,id);load(id)};
 function step(d){
- if(d<0&&(au.currentTime>3||qi<=0)){jump(0);return}
+ if(d<0&&(au.currentTime>head(by(cur))+3||qi<=0)){jump(head(by(cur)));return}
  if(d<0){qi--;load(queue[qi]);return}
- listen();if(cur&&sess.id===cur&&!sess.done&&(sess.heard>0||!au.paused)&&au.currentTime<total()/2)one(cur).k++;
+ listen();if(cur&&sess.id===cur&&!sess.done&&(sess.heard>0||!au.paused)&&au.currentTime-head(by(cur))<total()/2)one(cur).k++;
  const id=nextId()??queue[0];if(id)goNext(id);
 }
 function toggle(){
  if(!cur){if(shown[0]){base=shown.map(s=>s.id);setQueue(base);load(queue[0])}else PHONE?sync(true):$('files').click();return}
  au.paused?au.play().catch(()=>say('This song could not be played.')):au.pause();
 }
-function finished(){listen();flush();sess.heard=0;sess.done=false;if(pref.repeat==='one'){if(!LOOP){jump(0);au.play()}return}const id=nextId();if(id)goNext(id);else{au.pause();jump(0);tick()}}
+function finished(cut){
+ listen();flush();sess.heard=0;sess.done=false;const a=head(by(cur));
+ if(pref.repeat==='one'){if(!LOOP||cut===true||a)jump(a);if(!LOOP)au.play();return}
+ const id=nextId();if(id)goNext(id);else{au.pause();jump(a);tick()}
+}
+/* only silence is left */
+const over=()=>{const z=tail(by(cur));return z>0&&!waiting()&&!au.paused&&!au.seeking&&au.currentTime>=z};
 au.onended=finished;
 /* A locked iPhone will not start another song once one has really ended. So there the song is set to
    loop, and the moment it wraps around to the start we go on to the next one. */
@@ -458,25 +475,25 @@ const wrapped=()=>LOOP&&sess.id&&sess.id===cur&&!au.paused&&Date.now()-jumped>15
 au.onplay=au.onpause=()=>{if(au.paused){listen();flush()}const on=!au.paused;$('tape').classList.toggle('on',on);$('ppi').setAttribute('href',on?'#pause':'#play');$('pp').setAttribute('aria-label',on?'Pause':'Play');if('mediaSession'in navigator)navigator.mediaSession.playbackState=on?'playing':'paused';if(!waiting())pref.pos=au.currentTime;savePref();place()};
 au.onerror=()=>{if(au.src&&cur)say('This browser cannot play that file.')};
 let drag=false,lastSave=0;
-const total=()=>!waiting()&&isFinite(au.duration)&&au.duration||by(cur)?.dur||0;
+const total=()=>{const s=by(cur);return Math.max(0,(tail(s)||!waiting()&&isFinite(au.duration)&&au.duration||s?.dur||0)-head(s))};
 function reels(f){$('s1').setAttribute('r',Math.sqrt(84*84-(84*84-38*38)*f));$('s2').setAttribute('r',Math.sqrt(38*38+(84*84-38*38)*f))}
 /* tells the lock screen how long the song is and where it is now */
 let placed=0;
 function place(){
  const d=total();if(!d||waiting()||!navigator.mediaSession?.setPositionState)return;placed=Date.now();
- try{navigator.mediaSession.setPositionState({duration:d,position:Math.max(0,Math.min(au.currentTime,d)),playbackRate:1})}catch{}
+ try{navigator.mediaSession.setPositionState({duration:d,position:Math.max(0,Math.min(au.currentTime-head(by(cur)),d)),playbackRate:1})}catch{}
 }
 function tick(){
- const d=total(),t=(cur&&waiting()?start:au.currentTime)||0,f=d?Math.min(1,t/d):0;
+ const d=total(),raw=(cur&&waiting()?start:au.currentTime)||0,t=Math.max(0,raw-head(by(cur))),f=d?Math.min(1,t/d):0;
  if(!drag){$('seek').value=f*1000;$('seek').style.setProperty('--p',f*100+'%');$('cur').textContent=time(t)}
  $('seek').setAttribute('aria-valuetext',`${time(t)} of ${time(d)}`);$('dur').textContent=time(d);reels(f);
- if(Math.abs(t-lastSave)>5&&t){lastSave=pref.pos=t;savePref()}
+ if(Math.abs(raw-lastSave)>5&&raw){lastSave=pref.pos=raw;savePref()}
  if(Date.now()-placed>1000)place();
 }
-au.ontimeupdate=()=>{if(wrapped())return finished();listen();tick()};au.onloadedmetadata=()=>{if(start){const t=start;start=0;jump(t)}tick();place()};au.ondurationchange=()=>{tick();place()};au.onseeking=()=>{if(wrapped())return finished();lastT=au.currentTime};au.onseeked=()=>{lastT=au.currentTime;tick();place()};
+au.ontimeupdate=()=>{if(wrapped())return finished();if(over())return finished(true);listen();tick()};au.onloadedmetadata=()=>{if(start){const t=start;start=0;jump(t)}tick();place()};au.ondurationchange=()=>{tick();place()};au.onseeking=()=>{if(wrapped())return finished();lastT=au.currentTime};au.onseeked=()=>{lastT=au.currentTime;tick();place()};
 addEventListener('pagehide',()=>{listen();flush()});document.addEventListener('visibilitychange',()=>{if(document.hidden){listen();flush()}});
 $('seek').oninput=()=>{drag=true;const f=$('seek').value/1000;$('seek').style.setProperty('--p',f*100+'%');$('cur').textContent=time(f*total());reels(f)};
-$('seek').onchange=()=>{drag=false;if(cur)jump($('seek').value/1000*total());else tick()};
+$('seek').onchange=()=>{drag=false;if(cur)jump(head(by(cur))+$('seek').value/1000*total());else tick()};
 /* if the phone interrupts a drag, let the bar move again */
 $('seek').addEventListener('touchcancel',()=>{drag=false;tick()});
 $('pp').onclick=toggle;$('nx').onclick=()=>step(1);$('pv').onclick=()=>step(-1);
@@ -490,14 +507,14 @@ $('volr').oninput=()=>{pref.mute=false;pref.vol=+$('volr').value;savePref();mode
    title and the progress bar, which otherwise can stay empty for the first song. */
 function lockButtons(){
  if(!('mediaSession'in navigator))return;
- for(const[k,f]of Object.entries({seekbackward:null,seekforward:null,play:()=>au.play().catch(()=>{}),pause:()=>au.pause(),nexttrack:()=>step(1),previoustrack:()=>step(-1),seekto:e=>jump(e.seekTime)}))try{navigator.mediaSession.setActionHandler(k,f)}catch{}
+ for(const[k,f]of Object.entries({seekbackward:null,seekforward:null,play:()=>au.play().catch(()=>{}),pause:()=>au.pause(),nexttrack:()=>step(1),previoustrack:()=>step(-1),seekto:e=>jump(head(by(cur))+e.seekTime)}))try{navigator.mediaSession.setActionHandler(k,f)}catch{}
 }
 lockButtons();au.addEventListener('playing',()=>{lockButtons();if(sess.id&&sess.id===cur)label(by(cur));place();tick();setTimeout(place,700)});
 addEventListener('keydown',e=>{
  if(e.target.closest('input,select,dialog')||e.ctrlKey||e.metaKey||e.altKey)return;
  if(e.key===' '&&!e.target.closest('button')){e.preventDefault();toggle()}
- else if(e.key==='ArrowRight'&&cur){e.preventDefault();e.shiftKey?step(1):jump(Math.min(total(),au.currentTime+10))}
- else if(e.key==='ArrowLeft'&&cur){e.preventDefault();e.shiftKey?step(-1):jump(Math.max(0,au.currentTime-10))}
+ else if(e.key==='ArrowRight'&&cur){e.preventDefault();e.shiftKey?step(1):jump(Math.min(head(by(cur))+total(),au.currentTime+10))}
+ else if(e.key==='ArrowLeft'&&cur){e.preventDefault();e.shiftKey?step(-1):jump(Math.max(head(by(cur)),au.currentTime-10))}
 });
 
 /* adding files */
@@ -558,7 +575,7 @@ async function take(list){
   catch(e){if(e.status===409){dup.push(g.title);if(e.song)it.zip?.ids.push(e.song)}else bad.push(f.name)}
   if(n%10===1)draw();
  }
- const made=makeLists(x.zips);busy=false;draw();
+ const made=makeLists(x.zips);busy=false;draw();hear();
  say([...made,n?`Added ${n} ${n===1?'song':'songs'}.`:'',skipped(dup),...x.notes,bad.length?`Could not add ${bad.slice(0,3).join(', ')}${bad.length>3?` and ${bad.length-3} more`:''}.`:''].filter(Boolean).join(' '),bad.length||dup.length?9000:4500);
 }
 /* reads tags, cover and length, and saves them with the song */
@@ -568,6 +585,37 @@ async function enrich(s,f,dur,t){
  s.dur=dur||0;s.scanned=true;
  try{Object.assign(s,await(await api('song',{method:'POST',body:JSON.stringify(s)})).json());
   const c=t.pic&&await shrink(t.pic);if(c)s.cv=(await(await api('cover/'+s.id,{method:'PUT',body:c})).json()).cv}catch{}
+}
+/* looks for silence, one song at a time in the background. Only near-total silence counts, and only
+   when it lasts 2 seconds or more at the start or end. A little of it is kept on both sides. */
+function findSound(b,dur){
+ const w=Math.round(b.sampleRate/20),n=Math.floor(b.length/w),loud=new Uint8Array(n);
+ for(let c=0;c<b.numberOfChannels;c++){const d=b.getChannelData(c);
+  for(let i=0;i<n;i++){if(loud[i])continue;let sum=0,sq=0;for(let j=i*w,e=j+w;j<e;j++){sum+=d[j];sq+=d[j]*d[j]}loud[i]=sq/w-(sum/w)**2>1e-6}} // louder than -60 dB
+ const cutOff=dur&&b.duration<dur-3; // not everything could be read, so nothing is known about the end
+ if(!loud.includes(1))return{from:0,to:0,mute:n>0&&!cutOff};
+ let a=0,z=n-1;while(a<n-1&&!(loud[a]&&loud[a+1]))a++;while(z>0&&!(loud[z]&&loud[z-1]))z--;
+ if(a>=z)return{from:0,to:0,mute:false}; // only clicks
+ a/=20;z=(z+1)/20;
+ return{from:a>=2?a-.2:0,to:!cutOff&&b.duration-z>=2?z+.7:0,mute:false};
+}
+let hearing=false;const tried=new Set();
+async function hear(){
+ if(PHONE||hearing)return;hearing=true;let cut=0,mute=0,n=0;
+ const next=()=>busy?null:songs.find(s=>s.scanned&&!s.heard&&!tried.has(s.id+s.size));
+ const todo=songs.filter(s=>s.scanned&&!s.heard).length;if(todo>5&&next())say(`Checking ${todo} songs for silence. You can keep listening.`);
+ try{for(let s;s=next();){
+  tried.add(s.id+s.size);let r={from:0,to:0,mute:false};
+  if(s.dur<=1200&&s.size<2e8){ // longer ones would take too much memory
+   const file=await(await api('audio/'+s.id)).arrayBuffer();
+   try{r=findSound(await new OfflineAudioContext(1,1,16000).decodeAudioData(file),s.dur)}catch{}}
+  await api('sound',{method:'POST',body:JSON.stringify({id:s.id,size:s.size,...r})});
+  const now=by(s.id);if(now)Object.assign(now,r,{heard:true});
+  if(r.mute)mute++;else if(r.from||r.to)cut++;
+  if((r.mute||r.from||r.to)&&++n%10===1)drawSongs();
+  await new Promise(ok=>setTimeout(ok,30));
+ }}catch{}finally{hearing=false}
+ if(n){drawSongs();tick();say([cut?`Found silence to skip in ${cut} ${cut===1?'song':'songs'}.`:'',mute?`${mute} ${mute===1?'song has':'songs have'} no sound.`:''].filter(Boolean).join(' '),9000)}
 }
 /* picks up files that were put straight into the music folder */
 let looking=false;
@@ -592,7 +640,7 @@ async function refresh(){
   }
  }catch{say('The music folder could not be read.')}
  finally{looking=false}
- if(again)await refresh();
+ if(again)await refresh();else hear();
 }
 /* phone: copy what is new on the computer, drop what was removed there */
 let syncing=false;
@@ -669,12 +717,13 @@ $('lists').onclick=$('pls').onclick=$('plh').onclick=openList;
 let es=null,sure=0;
 const often=()=>{$('eot').textContent=OFTEN[+$('eo').value+2];$('eo').style.setProperty('--p',(+$('eo').value+2)*25+'%')};$('eo').oninput=often;
 function edit(s){es=s;sure=0;$('edel').textContent='Remove song';$('edh').textContent=s.title;$('et').value=s.title;$('ea').value=s.artist;$('eo').value=s.prio||0;often();
+ $('esil').textContent=s.mute?'No sound was found in this song, so it is skipped.':s.from||s.to?`Silence found: ${[s.from?`${time(s.from)} at the start`:'',s.to?`${time(s.dur-s.to)} at the end`:''].filter(Boolean).join(', ')}.`:'';$('esil').hidden=!$('esil').textContent;
  $('epl').innerHTML=lists.map(l=>`<label class="ck"><input type="checkbox" value="${esc(l.id)}" ${l.songs.includes(s.id)?'checked':''}>${esc(l.name)}</label>`).join('');$('ed').showModal()}
 $('ecancel').onclick=()=>$('ed').close();
 $('edf').onsubmit=()=>{es.title=$('et').value.trim()||es.title;es.artist=$('ea').value.trim();es.prio=+$('eo').value;if(pref.shuffle&&queue.length===qi+2)queue.length=qi+1,ready=null,prep();put('songs',es);
  for(const c of $('epl').querySelectorAll('input')){const l=lists.find(x=>x.id===c.value),has=l.songs.includes(es.id);if(c.checked!==has){l.songs=has?l.songs.filter(x=>x!==es.id):[...l.songs,es.id];put('lists',l)}}
  draw();if(es.id===cur)show(es)};
-$('enext').onclick=()=>{const s=es;$('ed').close();if(!cur){playFrom(s.id);return}if(s.id===cur)return;if(!pref.shuffle){const i=queue.indexOf(s.id);if(i>=0){queue.splice(i,1);if(i<qi)qi--}}queue.splice(qi+1,0,s.id);ready=null;prep();say(`“${s.title}” plays next.`)};
+$('enext').onclick=()=>{const s=es;$('ed').close();if(!cur){playFrom(s.id);return}if(s.id===cur)return;if(quiet(s.id)){say('That song has no sound, so it is skipped.');return}if(!pref.shuffle){const i=queue.indexOf(s.id);if(i>=0){queue.splice(i,1);if(i<qi)qi--}}queue.splice(qi+1,0,s.id);ready=null;prep();say(`“${s.title}” plays next.`)};
 $('edel').onclick=async()=>{if(!sure){sure=1;$('edel').textContent='Press again to remove';return}
  const id=es.id;$('ed').close();if(id===cur){forget(id);await new Promise(r=>setTimeout(r,300))}
  try{await api('song/'+id,{method:'DELETE'})}catch{say('That song could not be removed. If it is playing, stop it and try again.');return}
